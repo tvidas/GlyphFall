@@ -320,7 +320,7 @@ let score = 0, shownScore = 0, lines = 0, level = 1, combo = -1, chainMax = 0;
 let state = 'menu', mode = 'b', nColors = 7, megaId = 1;
 let gravAcc = 0, lockT = 0, lockResets = 0, phase = null, effect = null, resolveCleared = false;
 let shake = 0, bump = 0, deadStart = 0, now = performance.now(), last = now;
-let particles = [], texts = [], trails = [], debris = [];
+let particles = [], texts = [], trails = [], debris = [], tumbles = [];
 const keys = { left: false, right: false, down: false };
 let dir = 0, dasT = 0, arrT = 0;
 let lastDown = 0;
@@ -480,8 +480,13 @@ function resolve(chain) {
       chainMax = Math.max(chainMax, chain + 1);
       if (chain >= 1) { addText('CHAIN ×' + (chain + 1), BW / 2, BH * .35, '#fff', 1.6); shake = CS * .25; }
       sfx.pop(chain);
-      startPhase('pop', 340, () => {
-        for (const k of effect) grid[k / COLS | 0][k % COLS] = null;
+      startPhase('pop', 160, () => {
+        for (const k of effect) {
+          const r = k / COLS | 0, x = k % COLS, cell = grid[r][x];
+          tumbles.push({ sp: sprite(cell.c, cell.g), x: x * CS, y: (r - HID) * CS, t0: now,
+            vx: (x - 4.5) * .012 + (Math.random() - .5) * .08, vy: -(.12 + Math.random() * .12), vr: (Math.random() - .5) * .014 });
+          grid[r][x] = null;
+        }
         effect = null;
         applyGravity();
         startPhase('fall', 220, () => { resetOy(); resolve(chain + 1); });
@@ -592,7 +597,7 @@ function startGame() {
   grid = Array.from({ length: H }, newRow);
   queue = []; bag = []; held = null; canHold = true; cur = null;
   score = shownScore = 0; lines = 0; level = 1; combo = -1; chainMax = 0;
-  phase = null; effect = null; particles = []; texts = []; trails = []; debris = [];
+  phase = null; effect = null; particles = []; texts = []; trails = []; debris = []; tumbles = [];
   waveStart = 0; pendingLevel = 0;
   keys.left = keys.right = keys.down = false; dir = 0;
   state = 'play'; setBodyState(state);
@@ -700,6 +705,7 @@ function update(dt) {
     particles = particles.filter(p => p.t < p.life);
     texts = texts.filter(t => now - t.t0 < 1100);
     trails = trails.filter(t => now - t.t0 < 220);
+    tumbles = tumbles.filter(t => { const e = now - t.t0; return t.y + t.vy * e + .5 * CS * .00009 * e * e < BH + CS; });
     shake = Math.max(0, shake - dt * .02);
     bump *= Math.exp(-dt / 55);
   }
@@ -737,7 +743,7 @@ function drawCell(c, cell, r, x, fallP) {
     const clear = phase.kind === 'clear';
     let e = now - phase.start;
     const morphed = (ox, oy, mp) => { c.save(); c.translate(ox, oy); c.scale(CS, CS); paintBlobTile(c, cell.c, 1, lerpBlobs(GAME_BLOBS[cell.g], phase.target, mp), 0, 1); c.restore(); };
-    const draw = (ox, oy) => clear ? morphed(ox, oy, 1) : c.drawImage(sprite(cell.c, cell.g), ox, oy, CS, CS);
+    const draw = (ox, oy) => morphed(ox, oy, 1);
     if (clear && e < CLEAR_MORPH) {
       // bonus tiles lead, the rest follow in a ripple out from the center
       const mp = easeInOut((e - (cell.hi ? 0 : 80) - Math.abs(x - 4.5) * 12) / 170);
@@ -745,9 +751,17 @@ function drawCell(c, cell, r, x, fallP) {
       if (cell.hi) { c.strokeStyle = `rgba(255,255,255,${.5 + .5 * Math.sin(e * .03)})`; c.lineWidth = 2; c.strokeRect(px + 1, py + 1, CS - 2, CS - 2); }
       return;
     }
-    if (clear) e -= CLEAR_MORPH;
-    const delay = clear ? Math.abs(x - 4.5) * 14 : 0;
-    const p = clamp((e - delay) / (phase.dur - (clear ? CLEAR_MORPH : 0) - 70), 0, 1);
+    if (!clear) {
+      const p = clamp(e / phase.dur, 0, 1), s = 1 + Math.sin(p * Math.PI) * .12;
+      c.save(); c.translate(px + CS / 2, py + CS / 2); c.scale(s, s);
+      c.drawImage(sprite(cell.c, cell.g), -CS / 2, -CS / 2, CS, CS);
+      flashRect(c, -CS / 2, -CS / 2, CS, p * .6);
+      c.restore();
+      return;
+    }
+    e -= CLEAR_MORPH;
+    const delay = Math.abs(x - 4.5) * 14;
+    const p = clamp((e - delay) / (phase.dur - CLEAR_MORPH - 70), 0, 1);
     if (p < .35) {
       const s = 1 + Math.sin(p / .35 * Math.PI) * .08;
       c.save(); c.translate(px + CS / 2, py + CS / 2); c.scale(s, s);
@@ -867,6 +881,13 @@ function render() {
     }
   }
 
+  for (const t of tumbles) {
+    const e = now - t.t0;
+    c.save(); c.translate(t.x + t.vx * e + CS / 2, t.y + t.vy * e + .5 * CS * .00009 * e * e + CS / 2); c.rotate(t.vr * e);
+    c.drawImage(t.sp, -CS / 2, -CS / 2, CS, CS);
+    flashRect(c, -CS / 2, -CS / 2, CS, .5 * (1 - e / 200));
+    c.restore();
+  }
   for (const p of particles) {
     c.globalAlpha = 1 - p.t / p.life;
     c.save(); c.translate(p.x, p.y); c.rotate(p.r); c.fillStyle = p.c; c.fillRect(-p.s / 2, -p.s / 2, p.s, p.s); c.restore();
