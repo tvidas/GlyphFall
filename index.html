@@ -147,7 +147,7 @@ const $$ = s => document.querySelectorAll(s);
 const COLS = 10, ROWS = 20, HID = 2, H = ROWS + HID;
 const COLORS = ['#FFD21F', '#FF6B2C', '#FF4F9E', '#8B46FF', '#1F7BFF', '#5BD12E', '#7EF0BE'];
 const HOLE = '#0b0b12';
-const COLLAPSE_PAUSE = 350, CLEAR_MORPH = 300;
+const COLLAPSE_PAUSE = 350, CLEAR_MORPH = 300, WAVE_ROW = 30, WAVE_DUR = 460;
 const DAS = 160, ARR = 45, SOFT = 35, LOCK = 500, MAX_RESETS = 15, MEGA_P = 0.6, POP_MIN = 8;
 const MODE_NAMES = { a: 'Classic', b: 'Bonus', c: 'Pop' };
 
@@ -490,10 +490,18 @@ function resolve(chain) {
     }
   }
   if (!resolveCleared) combo = -1;
+  if (pendingLevel) startWave();
   spawnNext();
 }
 
 let clearGlyph = -1;
+// Level-up wave: once clears settle, a ripple runs up the stack and every glyph morphs out and back.
+let waveStart = 0, waveTarget = null, pendingLevel = 0;
+function startWave() {
+  waveStart = now; waveTarget = WG[rand(WG.length)];
+  sfx.level(); addText('LEVEL ' + pendingLevel, BW / 2, BH * .3, '#FFD21F', 1.5);
+  pendingLevel = 0;
+}
 function scoreLines(rows, chain) {
   clearGlyph = -1;
   const n = rows.length;
@@ -528,7 +536,7 @@ function scoreLines(rows, chain) {
   score += pts;
   lines += n;
   const nl = 1 + (lines / 10 | 0);
-  if (nl > level) { level = nl; sfx.level(); addText('LEVEL ' + level, BW / 2, BH * .25, '#FFD21F', 1.5); }
+  if (nl > level) { level = nl; pendingLevel = level; }
 }
 
 function removeRows(rows) {
@@ -585,6 +593,7 @@ function startGame() {
   queue = []; bag = []; held = null; canHold = true; cur = null;
   score = shownScore = 0; lines = 0; level = 1; combo = -1; chainMax = 0;
   phase = null; effect = null; particles = []; texts = []; trails = []; debris = [];
+  waveStart = 0; pendingLevel = 0;
   keys.left = keys.right = keys.down = false; dir = 0;
   state = 'play'; setBodyState(state);
   ['#menu', '#pause', '#over'].forEach(s => $(s).classList.add('hidden'));
@@ -679,6 +688,7 @@ function update(dt) {
       cur.vx += (cur.x - cur.vx) * k;
       cur.vy = Math.abs(cur.y - cur.vy) > 3 ? cur.y : cur.vy + (cur.y - cur.vy) * k;
     }
+    if (waveStart && now - waveStart > H * WAVE_ROW + WAVE_DUR + 60) waveStart = 0;
   } else if (state === 'dying') {
     const el = now - deadStart;
     debris = debris.filter(d => { const t = el - d.delay; return t < 0 || d.y + .5 * CS * .00009 * t * t < BH + CS; });
@@ -755,7 +765,14 @@ function drawCell(c, cell, r, x, fallP) {
     }
     return;
   }
-  c.drawImage(sprite(cell.c, cell.g), px, py, CS, CS);
+  const wt = waveStart ? now - waveStart - (H - 1 - r) * WAVE_ROW - Math.abs(x - 4.5) * 6 : -1;
+  if (wt > 0 && wt < WAVE_DUR) {
+    const mp = Math.sin(Math.PI * wt / WAVE_DUR), s = 1 + .08 * mp;
+    c.save(); c.translate(px + CS / 2, py + CS / 2); c.scale(s, s); c.translate(-CS / 2, -CS / 2); c.scale(CS, CS);
+    paintBlobTile(c, cell.c, 1, lerpBlobs(GAME_BLOBS[cell.g], waveTarget, easeInOut(mp)), 0, 1);
+    c.restore();
+    flashRect(c, px, py, CS, .22 * mp);
+  } else c.drawImage(sprite(cell.c, cell.g), px, py, CS, CS);
   if (cell.fl) { const a = (1 - (now - cell.fl) / 220) * .6; if (a > 0) flashRect(c, px, py, CS, a); else cell.fl = 0; }
 }
 
@@ -799,6 +816,15 @@ function render() {
     c.globalAlpha = 1;
   }
 
+  if (waveStart) {
+    // soft glow riding the wave front up the board
+    const fy = (H - 1 - (now - waveStart) / WAVE_ROW - HID) * CS;
+    if (fy > -CS * 3) {
+      const g = c.createLinearGradient(0, fy, 0, fy + CS * 3);
+      g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.3, 'rgba(255,210,31,.14)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g; c.fillRect(0, fy, BW, CS * 3);
+    }
+  }
   const fallP = phase && phase.kind === 'fall' ? easeBack((now - phase.start) / phase.dur) : 1;
   let top = H;
   for (let r = 0; r < H; r++) for (let x = 0; x < COLS; x++) {
