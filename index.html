@@ -269,6 +269,7 @@ const sfx = {
   bonus: () => { tone('sine', 1568, 1568, .1, .12, .12); tone('sine', 2093, 2093, .16, .12, .2); },
   pop: chain => { const b = 300 * Math.pow(1.19, chain); tone('sine', b, b * 3, .14, .22); tone('sine', b * 1.5, b * 4, .12, .1, .05); },
   level: () => [784, 988, 1175, 1568].forEach((f, i) => tone('square', f, f, .09, .07, i * .07)),
+  collapse: rows => { for (let i = 0; i < rows; i++) tone('triangle', 260 - i * 7, 140 - i * 4, .07, .07, .25 + i * .055); },
   over: () => { [392, 330, 262, 196].forEach((f, i) => tone('triangle', f, f * .97, .28, .2, i * .18)); noise(.8, .15, 600, .6); },
   start: () => [523, 784, 1047].forEach((f, i) => tone('triangle', f, f, .1, .12, i * .06)),
 };
@@ -317,7 +318,7 @@ let score = 0, shownScore = 0, lines = 0, level = 1, combo = -1, chainMax = 0;
 let state = 'menu', mode = 'b', nColors = 7, megaId = 1;
 let gravAcc = 0, lockT = 0, lockResets = 0, phase = null, effect = null, resolveCleared = false;
 let shake = 0, bump = 0, deadStart = 0, now = performance.now(), last = now;
-let particles = [], texts = [], trails = [];
+let particles = [], texts = [], trails = [], debris = [];
 const keys = { left: false, right: false, down: false };
 let dir = 0, dasT = 0, arrT = 0;
 let lastDown = 0;
@@ -571,7 +572,7 @@ function startGame() {
   grid = Array.from({ length: H }, newRow);
   queue = []; bag = []; held = null; canHold = true; cur = null;
   score = shownScore = 0; lines = 0; level = 1; combo = -1; chainMax = 0;
-  phase = null; effect = null; particles = []; texts = []; trails = [];
+  phase = null; effect = null; particles = []; texts = []; trails = []; debris = [];
   keys.left = keys.right = keys.down = false; dir = 0;
   state = 'play'; setBodyState(state);
   ['#menu', '#pause', '#over'].forEach(s => $(s).classList.add('hidden'));
@@ -595,6 +596,24 @@ function resumeGame() {
 }
 function gameOver() {
   cur = null; state = 'dying'; deadStart = now; sfx.over(); shake = CS * .3;
+  // the stack lets go row by row from the bottom and tumbles off the board
+  debris = [];
+  const rows = new Set();
+  for (let r = H - 1; r >= 0; r--) for (let x = 0; x < COLS; x++) {
+    const cell = grid[r][x];
+    if (!cell) continue;
+    let k = 1, sp = sprite(cell.c, cell.g);
+    if (cell.m && megaIntact(r - cell.mr, x - cell.mc)) {
+      if (cell.mr || cell.mc) continue;
+      k = 2; sp = megaSprite(cell.c, cell.mg);
+    }
+    const bottom = r + k - 1;
+    rows.add(bottom);
+    debris.push({ sp, k, x: x * CS, y: (r - HID) * CS, vx: (Math.random() - .5) * .06, vr: (Math.random() - .5) * .007 / k,
+      delay: (H - 1 - bottom) * 55 + Math.abs(x - 4.5) * 8 + Math.random() * 90 });
+  }
+  grid = Array.from({ length: H }, newRow);
+  sfx.collapse(rows.size);
 }
 function showGameOver() {
   state = 'over'; setBodyState(state);
@@ -642,7 +661,11 @@ function update(dt) {
       cur.vx += (cur.x - cur.vx) * k;
       cur.vy = Math.abs(cur.y - cur.vy) > 3 ? cur.y : cur.vy + (cur.y - cur.vy) * k;
     }
-  } else if (state === 'dying' && now - deadStart > 1100) showGameOver();
+  } else if (state === 'dying') {
+    const el = now - deadStart;
+    debris = debris.filter(d => { const t = el - d.delay; return t < 0 || d.y + .5 * CS * .00009 * t * t < BH + CS; });
+    if ((el > 700 && !debris.length) || el > 3500) showGameOver();
+  }
 
   if (state !== 'paused') {
     for (const p of particles) { p.t += dt; p.vy += .0011 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.vr * dt; }
@@ -763,11 +786,16 @@ function render() {
     drawPieceAt(c, cur, cur.vx, cur.vy, 1);
   }
 
-  if (state === 'dying' || state === 'over') {
-    const el = now - deadStart;
-    for (let r = H - 1; r >= HID; r--) {
-      const a = clamp((el - (H - 1 - r) * 35) / 250, 0, 1) * .72;
-      if (a > 0) { c.fillStyle = `rgba(10,10,15,${a})`; c.fillRect(0, (r - HID) * CS, BW, CS); }
+  if (debris.length) {
+    const el = now - deadStart, g = CS * .00009;
+    for (const d of debris) {
+      const t = el - d.delay, size = CS * d.k;
+      let x = d.x, y = d.y, rot = 0;
+      if (t >= 0) { x += d.vx * t; y += .5 * g * t * t; rot = d.vr * t; }
+      else if (t > -160) rot = Math.sin(t * .09) * .05;   // loosen before letting go
+      c.save(); c.translate(x + size / 2, y + size / 2); c.rotate(rot);
+      c.drawImage(d.sp, -size / 2, -size / 2, size, size);
+      c.restore();
     }
   }
 
