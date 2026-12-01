@@ -15,3 +15,6 @@ A falling-block puzzle game of bright cut-out tiles. Single HTML file, no depend
 
 ## Run locally
 Open `index.html` in a browser.
+
+## License
+[MIT](LICENSE)
