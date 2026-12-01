@@ -1,0 +1,15 @@
+# Reference media and local files stay out of the repo
+*.mp4
+*.mov
+*.png
+*.jpg
+*.jpeg
+*.heic
+.DS_Store
+Thumbs.db
+.claude/
+.vscode/
+.idea/
+node_modules/
+*.log
+.env*
