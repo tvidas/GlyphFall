@@ -147,7 +147,7 @@ const $$ = s => document.querySelectorAll(s);
 const COLS = 10, ROWS = 20, HID = 2, H = ROWS + HID;
 const COLORS = ['#FFD21F', '#FF6B2C', '#FF4F9E', '#8B46FF', '#1F7BFF', '#5BD12E', '#7EF0BE'];
 const HOLE = '#0b0b12';
-const COLLAPSE_PAUSE = 350, CLEAR_MORPH = 300, WAVE_ROW = 30, WAVE_DUR = 460;
+const COLLAPSE_PAUSE = 350, CLEAR_MORPH = 300, WAVE_ROW = 30, WAVE_DUR = 460, SPAWN_MS = 280;
 const DAS = 160, ARR = 45, SOFT = 35, LOCK = 500, MAX_RESETS = 15, MEGA_P = 0.6, POP_MIN = 8;
 const MODE_NAMES = { a: 'Classic', b: 'Bonus', c: 'Pop' };
 
@@ -361,7 +361,7 @@ const grounded = () => collide(cur.m, cur.x, cur.y + 1);
 function spawn(p) {
   p.m = p.m0; p.r = 0;
   p.x = p.t === 'O' ? 4 : 3; p.y = HID - 1;
-  p.vx = p.x; p.vy = p.y - .8;
+  p.vx = p.x; p.vy = p.y; p.sp = now;
   cur = p; gravAcc = 0; lockT = 0; lockResets = 0;
   if (collide(p.m, p.x, p.y)) { gameOver(); return; }
   drawSide();
@@ -837,6 +837,8 @@ function render() {
   if (danger !== dangerOn) { dangerOn = danger; boardCv.classList.toggle('danger', danger); }
 
   if (cur && state === 'play') {
+    const st = (now - cur.sp) / SPAWN_MS;
+    const spOff = st < 1 ? -(1 - easeBack(st)) * 2.4 : 0, spA = clamp(st * 2.5, 0, 1);
     let gy = cur.y;
     while (!collide(cur.m, cur.x, gy + 1)) gy++;
     const col = COLORS[cur.col];
@@ -845,11 +847,11 @@ function render() {
     if (!cur.mega) cur.m.forEach((row, i) => row.forEach((v, j) => { if (v) cellsG.push([i, j, 1]); }));
     for (const [i, j, k] of cellsG) {
       const px = (cur.x + j) * CS, py = (gy + i - HID) * CS;
-      c.globalAlpha = .1; c.fillRect(px + 2, py + 2, CS * k - 4, CS * k - 4);
-      c.globalAlpha = .55; c.strokeRect(px + 3, py + 3, CS * k - 6, CS * k - 6);
+      c.globalAlpha = .1 * spA; c.fillRect(px + 2, py + 2, CS * k - 4, CS * k - 4);
+      c.globalAlpha = .55 * spA; c.strokeRect(px + 3, py + 3, CS * k - 6, CS * k - 6);
     }
     c.globalAlpha = 1;
-    drawPieceAt(c, cur, cur.vx, cur.vy, 1);
+    drawPieceAt(c, cur, cur.vx, cur.vy + spOff, spA);
   }
 
   if (debris.length) {
